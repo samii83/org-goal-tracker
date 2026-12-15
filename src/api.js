@@ -52,6 +52,10 @@ export const api = {
     request("/auth/logout", {
       method: "POST",
     }),
+  refreshSession: () =>
+    request("/auth/refresh", {
+      method: "POST",
+    }),
   getCurrentUser: () => request("/auth/me"),
 
   // Users & Teams
@@ -117,5 +121,7 @@ export const api = {
 
   // Dashboard Stats
   getDashboardStats: () => request("/dashboard/stats"),
+  search: (query) => request(`/search?q=${encodeURIComponent(query)}`),
+  getNotifications: () => request("/notifications"),
 };
 

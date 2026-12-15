@@ -1,14 +1,51 @@
 services:
-  web:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: orgtrack
+      MYSQL_USER: orgtrack
+      MYSQL_PASSWORD: orgtrack
+      MYSQL_ROOT_PASSWORD: orgtrack_root
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-porgtrack_root"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: goaltrack_app
     ports:
       - "8000:8000"
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      DATABASE_PATH: /app/data/goaltrack.db
-    volumes:
-      - ./data:/app/data
+      NODE_ENV: production
+      PORT: 8000
+      DATABASE_URL: mysql://orgtrack:orgtrack@mysql:3306/orgtrack
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: change-this-access-secret
+      JWT_REFRESH_SECRET: change-this-refresh-secret
+      FRONTEND_URL: http://localhost:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  mysql_data:

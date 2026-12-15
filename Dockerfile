@@ -1,31 +1,31 @@
-# Build the React client, publish the ASP.NET Core API, and serve both together.
+# Build the React client and Node.js API together.
 
-# Stage 1: Build frontend assets
 FROM node:22-alpine AS frontend-builder
 WORKDIR /src
 COPY package*.json ./
 RUN npm ci
-COPY . .
+COPY src ./src
+COPY public ./public
+COPY index.html vite.config.js ./
 RUN npm run build
 
-# Stage 2: Publish ASP.NET Core
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api-builder
-WORKDIR /src
-COPY backend/GoalTracker.Api/GoalTracker.Api.csproj backend/GoalTracker.Api/
-RUN dotnet restore backend/GoalTracker.Api/GoalTracker.Api.csproj
-COPY backend/GoalTracker.Api/ backend/GoalTracker.Api/
-RUN dotnet publish backend/GoalTracker.Api/GoalTracker.Api.csproj -c Release -o /app/publish --no-restore
-
-# Stage 3: Runtime
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM node:22-alpine AS backend-builder
 WORKDIR /app
-ENV ASPNETCORE_URLS=http://+:8000
-ENV DATABASE_PATH=/app/data/goaltrack.db
-ENV ASPNETCORE_ENVIRONMENT=Production
-COPY --from=api-builder /app/publish ./
-COPY --from=frontend-builder /src/dist ./wwwroot
-RUN mkdir -p /app/data
+COPY backend/package*.json ./backend/
+COPY backend/tsconfig.json backend/prisma ./backend/
+WORKDIR /app/backend
+RUN npm ci
+COPY backend/src ./src
+COPY backend/prisma ./prisma
+RUN npx prisma generate && npm run build
 
+FROM node:22-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=8000
+COPY --from=backend-builder /app/backend/node_modules ./node_modules
+COPY --from=backend-builder /app/backend/dist ./dist
+COPY --from=backend-builder /app/backend/prisma ./prisma
+COPY --from=frontend-builder /src/dist ./public
 EXPOSE 8000
-
-ENTRYPOINT ["dotnet", "GoalTracker.Api.dll"]
+CMD ["node", "dist/src/server.js"]

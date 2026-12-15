@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { api } from "./api";
+import { Search, Bell } from "lucide-react";
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 
 
 const C = {
@@ -863,6 +865,19 @@ function AnalyticsView({ users, goals }) {
         ))}
       </div>
 
+      <Card style={{ height:300, marginBottom:16 }}>
+        <div style={{ fontWeight:700, fontSize:14, marginBottom:10 }}>Goal Status Distribution</div>
+        <ResponsiveContainer width="100%" height={250}>
+          <BarChart data={Object.entries(statusCount).map(([name,value])=>({name:name.replace(/_/g," "),value}))}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+            <XAxis dataKey="name" tick={{fontSize:11}} />
+            <YAxis allowDecimals={false} tick={{fontSize:11}} />
+            <Tooltip />
+            <Bar dataKey="value" fill={C.primary} radius={[6,6,0,0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </Card>
+
       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, marginBottom:16 }}>
         <Card>
           <div style={{ fontWeight:700, fontSize:14, marginBottom:14 }}>Goal Distribution by Thrust Area</div>
@@ -944,7 +959,12 @@ export default function App() {
   const [escs,setEscs]        = useState([]);
   const [section,setSection]  = useState("dashboard");
   const [email,setEmail]      = useState("");
+  const [password,setPassword]= useState("");
   const [err,setErr]          = useState("");
+  const [searchQuery,setSearchQuery] = useState("");
+  const [searchResults,setSearchResults] = useState([]);
+  const [notifications,setNotifications] = useState([]);
+  const [showNotifications,setShowNotifications] = useState(false);
   const [health,setHealth]    = useState(null);
   const [dashStats,setDashStats] = useState(null);
 
@@ -954,6 +974,19 @@ export default function App() {
       .then(setDashStats)
       .catch(e => setErr(`Could not refresh dashboard stats: ${e.message}`));
   }, [goals, cu]);
+
+  useEffect(() => {
+    if (!cu) return;
+    api.getNotifications().then(setNotifications).catch(()=>setNotifications([]));
+  }, [cu, goals]);
+
+  useEffect(() => {
+    if (!cu || !searchQuery.trim()) return;
+    const timer=setTimeout(()=>{
+      api.search(searchQuery).then(setSearchResults).catch(()=>setSearchResults([]));
+    },250);
+    return ()=>clearTimeout(timer);
+  }, [searchQuery, cu]);
 
   useEffect(() => {
     // Check backend health
@@ -986,7 +1019,7 @@ export default function App() {
 
   const login = async () => {
     try {
-      const u = await api.login(email);
+      const u = await api.login(email, password);
       setSection("dashboard");
       // Sync fresh data from backend
       const [gList, aList, eList, uList, stats] = await Promise.all([
@@ -1043,6 +1076,12 @@ export default function App() {
               style={{ width:"100%", padding:"11px 14px", border:`1.5px solid ${C.border}`, borderRadius:10, fontSize:14, outline:"none", boxSizing:"border-box" }}
               placeholder="Enter your email" />
           </div>
+          <div style={{ marginBottom:10 }}>
+            <label style={{ fontSize:11, fontWeight:700, color:C.muted, display:"block", marginBottom:5, textTransform:"uppercase", letterSpacing:0.4 }}>Password</label>
+            <input type="password" value={password} onChange={e=>setPassword(e.target.value)} onKeyDown={e=>e.key==="Enter"&&login()}
+              style={{ width:"100%", padding:"11px 14px", border:`1.5px solid ${C.border}`, borderRadius:10, fontSize:14, outline:"none", boxSizing:"border-box" }}
+              placeholder="Use password123" />
+          </div>
           {err && <div style={{ color:C.danger, fontSize:13, marginBottom:8 }}>{err}</div>}
           <button onClick={login} style={{ width:"100%", padding:13, background:"linear-gradient(135deg,#1e3a8a,#7c3aed)", color:"#fff", border:"none", borderRadius:10, fontWeight:800, fontSize:15, cursor:"pointer", marginBottom:20 }}>
             Sign In
@@ -1058,7 +1097,7 @@ export default function App() {
             ].map(([role,em,col],i)=>(
               <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:7 }}>
                 <span style={{ fontSize:12, color:C.muted, fontWeight:600 }}>{role}</span>
-                <button onClick={()=>setEmail(em)} style={{ fontSize:11, color:col, background:"none", border:`1.5px solid ${col}`, borderRadius:6, padding:"3px 10px", cursor:"pointer", fontWeight:700 }}>{em}</button>
+                <button onClick={()=>{setEmail(em);setPassword("password123");}} style={{ fontSize:11, color:col, background:"none", border:`1.5px solid ${col}`, borderRadius:6, padding:"3px 10px", cursor:"pointer", fontWeight:700 }}>{em}</button>
               </div>
             ))}
           </div>
@@ -1097,6 +1136,42 @@ export default function App() {
           </div>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+          <div style={{ position:"relative", width:260 }}>
+            <Search size={15} style={{ position:"absolute", left:10, top:9, color:C.muted }} />
+            <input value={searchQuery} onChange={e=>{setSearchQuery(e.target.value); if(!e.target.value.trim()) setSearchResults([]);}} placeholder="Search goals, people, teams..."
+              style={{ width:"100%", boxSizing:"border-box", padding:"8px 10px 8px 32px", border:`1px solid ${C.border}`, borderRadius:8, fontSize:13, outline:"none", background:"#f8fafc" }} />
+            {searchResults.length>0 && (
+              <div style={{ position:"absolute", top:40, right:0, width:320, background:"#fff", border:`1px solid ${C.border}`, borderRadius:10, boxShadow:"0 16px 40px rgba(15,23,42,.12)", padding:6, zIndex:300 }}>
+                {searchResults.map((item,i)=>(
+                  <button key={item.type+"-"+item.id+"-"+i} onClick={()=>{setSearchQuery("");setSection("dashboard");}} style={{ width:"100%", textAlign:"left", border:"none", background:"transparent", cursor:"pointer", padding:"9px 10px", borderRadius:7 }}>
+                    <div style={{ fontSize:12, color:C.primary, fontWeight:800 }}>{item.type}</div>
+                    <div style={{ fontSize:13, color:C.text, fontWeight:700 }}>{item.title}</div>
+                    <div style={{ fontSize:11, color:C.muted }}>{item.subtitle}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ position:"relative" }}>
+            <button onClick={()=>setShowNotifications(v=>!v)} aria-label="Notifications" style={{ width:36,height:36,borderRadius:"50%",border:`1px solid ${C.border}`,background:"#fff",display:"grid",placeItems:"center",cursor:"pointer",color:C.muted }}>
+              <Bell size={17}/>
+              {notifications.some(n=>n.unread)&&<span style={{ position:"absolute", right:5, top:5, width:7,height:7,borderRadius:"50%",background:C.danger,border:"2px solid #fff" }}/>}
+            </button>
+            {showNotifications&&(
+              <div style={{ position:"absolute", right:0, top:44, width:340, background:"#fff", border:`1px solid ${C.border}`, borderRadius:12, boxShadow:"0 16px 40px rgba(15,23,42,.14)", padding:8, zIndex:300 }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"6px 8px 10px" }}>
+                  <strong style={{ fontSize:14,color:C.text }}>Notifications</strong>
+                  <button onClick={()=>setNotifications(p=>p.map(n=>({...n,unread:false})))} style={{ border:"none",background:"none",color:C.primary,fontSize:12,fontWeight:700,cursor:"pointer" }}>Mark all read</button>
+                </div>
+                {notifications.length===0?<div style={{ padding:"18px 8px",fontSize:13,color:C.muted }}>You are all caught up.</div>:notifications.map((n,i)=>(
+                  <div key={n.id||i} style={{ padding:"10px", borderTop:`1px solid ${C.border}`, background:n.unread?"#f8fafc":"#fff" }}>
+                    <div style={{ fontSize:13,fontWeight:800,color:C.text }}>{n.title}</div>
+                    <div style={{ fontSize:12,color:C.muted,marginTop:2 }}>{n.detail}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <div style={{ textAlign:"right" }}>
             <div style={{ fontSize:14, fontWeight:800, color:C.text }}>{cu.name}</div>
             <div style={{ fontSize:10, color:C.muted, textTransform:"uppercase", letterSpacing:0.5 }}>{cu.role} | {cu.dept}</div>

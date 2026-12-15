@@ -1,0 +1,278 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  ACTIVE
+  IN_PROGRESS
+  COMPLETED
+  ON_HOLD
+  CANCELLED
+  OVERDUE
+}
+
+enum MilestoneStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum ApprovalAction {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  RESUBMITTED
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  logoUrl   String?
+  timezone  String   @default("Asia/Kolkata")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users     User[]
+  departments Department[]
+  teams     Team[]
+  goals     Goal[]
+}
+
+model Department {
+  id             String       @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users          User[]
+  teams          Team[]
+  goals          Goal[]
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model Team {
+  id             String       @id @default(uuid())
+  organizationId String
+  departmentId   String?
+  name           String
+  description    String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  members        TeamMember[]
+  users          User[]
+  goals          Goal[]
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model User {
+  id             String       @id @default(uuid())
+  organizationId String
+  departmentId   String?
+  teamId         String?
+  managerId      String?
+  name           String
+  email          String
+  passwordHash   String
+  role           UserRole
+  status         String       @default("ACTIVE")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  team           Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  manager        User?        @relation("ManagerReports", fields: [managerId], references: [id], onDelete: SetNull)
+  reports        User[]       @relation("ManagerReports")
+  teamMemberships TeamMember[]
+  ownedGoals     Goal[]       @relation("GoalOwner")
+  assignments    GoalAssignment[]
+  progressUpdates ProgressUpdate[]
+  approvals      Approval[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+  refreshTokens  RefreshToken[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  @@unique([organizationId, email])
+  @@index([organizationId, role])
+  @@index([managerId])
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  teamId    String
+  userId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@unique([teamId, userId])
+}
+
+model Goal {
+  id             String       @id @default(uuid())
+  organizationId String
+  departmentId   String?
+  teamId         String?
+  ownerId        String
+  title          String
+  description    String       @db.Text
+  category       String
+  priority       String       @default("MEDIUM")
+  status         GoalStatus   @default(DRAFT)
+  startDate      DateTime?
+  deadline       DateTime?
+  targetValue    Decimal?     @db.Decimal(18, 4)
+  currentValue   Decimal      @default(0) @db.Decimal(18, 4)
+  progress       Int          @default(0)
+  weightage      Decimal      @default(0) @db.Decimal(5, 2)
+  uom            String?
+  thrustArea     String?
+  isShared       Boolean      @default(false)
+  locked         Boolean      @default(false)
+  deletedAt      DateTime?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  department     Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  team           Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  owner          User         @relation("GoalOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  assignments    GoalAssignment[]
+  milestones     Milestone[]
+  progressUpdates ProgressUpdate[]
+  approvals      Approval[]
+  attachments    Attachment[]
+  comments       Comment[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  @@index([organizationId, status])
+  @@index([organizationId, ownerId])
+  @@index([organizationId, departmentId])
+  @@index([deadline])
+}
+
+model GoalAssignment {
+  id        String   @id @default(uuid())
+  goalId    String
+  userId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@unique([goalId, userId])
+}
+
+model Milestone {
+  id          String          @id @default(uuid())
+  goalId      String
+  title       String
+  description String          @db.Text
+  status      MilestoneStatus @default(NOT_STARTED)
+  dueDate     DateTime?
+  completedAt DateTime?
+  goal        Goal            @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  @@index([goalId, status])
+}
+
+model ProgressUpdate {
+  id           String   @id @default(uuid())
+  goalId       String
+  userId       String
+  progress     Int
+  currentValue Decimal? @db.Decimal(18, 4)
+  accomplishments String @db.Text
+  challenges   String   @db.Text
+  nextSteps    String   @db.Text
+  goal         Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attachments  Attachment[]
+  createdAt    DateTime @default(now())
+  @@index([goalId, createdAt])
+}
+
+model Approval {
+  id             String         @id @default(uuid())
+  goalId         String
+  reviewerId     String?
+  action         ApprovalAction
+  comments       String         @db.Text
+  previousStatus GoalStatus?
+  newStatus      GoalStatus
+  goal           Goal           @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  reviewer       User?          @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+  @@index([goalId, createdAt])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  goalId    String
+  userId    String
+  body      String   @db.Text
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@index([goalId, createdAt])
+}
+
+model Attachment {
+  id             String   @id @default(uuid())
+  goalId         String?
+  progressUpdateId String?
+  fileName       String
+  mimeType       String
+  size           Int
+  storagePath    String
+  goal           Goal?    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  progressUpdate ProgressUpdate? @relation(fields: [progressUpdateId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  detail    String   @db.Text
+  severity  String   @default("info")
+  unread    Boolean  @default(true)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@index([userId, unread])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  organizationId String
+  userId    String?
+  action    String
+  resource  String
+  resourceId String?
+  metadata  Json?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  @@index([organizationId, createdAt])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
+}
