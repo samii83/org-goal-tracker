@@ -41,7 +41,7 @@ MySQL initializes the schema on the first start. To apply a changed schema to an
 
 ## Run locally
 
-Start a MySQL 8 instance and apply `backend/sql/schema.sql`, then create `backend/.env` (or use the root `.env`) with:
+Start a MySQL 8 instance and apply `backend/sql/schema.sql`, then create `backend/.env` (or set these variables in your shell) with:
 
 ```env
 PORT=4000
