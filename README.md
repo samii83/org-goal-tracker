@@ -1,122 +1,104 @@
-# Employee Goal Management System
+# Organization Goal Tracker
 
-A React and ASP.NET Core application for creating employee goals, submitting them for manager review, tracking quarterly progress, and reviewing organization-wide goal activity. ASP.NET Core REST APIs persist application data in SQLite with Entity Framework Core.
+A full-stack goal management app with employee goal tracking, manager approvals, and administrator controls.
+
+## Stack
+
+- React and Vite frontend
+- Node.js and Express REST API
+- MySQL relational database
+- Docker Compose deployment
 
 ## Features
 
-- Employees create, edit, delete, submit, and track goals.
-- Managers review goals, approve or return them, and add quarterly check-in comments.
-- Administrators review audit events and escalations, push department goals, and unlock goals.
-- Server-side validation enforces supported goal types, target formats, a maximum of eight active goals, 10–100% goal weightage, 100% total weightage on submission, and valid progress updates.
-- SQLite persistence stores users, teams, goals, quarterly check-ins, approvals, audit events, and escalations.
-- The API returns structured HTTP errors; the React client displays API failures instead of reporting unsaved changes as successful.
-
-## Requirements
-
-- .NET 10 SDK
-- Node.js 22 or newer and npm
-- Docker and Docker Compose (optional)
-
-## Run locally
-
-1. Start the API from the repository root:
-
-   ```powershell
-   dotnet run --project backend/GoalTracker.Api/GoalTracker.Api.csproj --urls http://localhost:5000
-   ```
-
-   The API creates `backend/GoalTracker.Api/data/goaltrack.db` on first run. Set `DATABASE_PATH` to choose another SQLite file.
-
-2. In a second terminal, install frontend dependencies and start Vite:
-
-   ```powershell
-   npm ci
-   npm run dev
-   ```
-
-3. Open the Vite URL shown in the terminal. The development server proxies `/api` requests to `http://127.0.0.1:5000`.
-
-The database is seeded with demo users and goals on first startup. Select a demo account email on the sign-in page. Demo accounts do not require a password; if a password is supplied, use `password123`. This simplified sign-in is for local demonstration only and is not production authentication.
+- Employee registration and JWT-based sign-in
+- Role-based access for employees, managers, and administrators
+- Goal creation, editing, progress updates, submission, and deletion
+- Manager approvals for direct reports, with approval/rejection comments
+- Audit history for each goal submission and review
+- Server-side request validation and password hashing
+- Admin controls for assigning roles and managers
 
 ## Run with Docker
 
-```powershell
-docker compose up --build
+1. Add the values from `.env.example` to `.env` (or copy it if you do not already have a local `.env`) and set a unique `JWT_SECRET` and database passwords. Preserve any existing local settings.
+2. Start the stack:
+
+   ```sh
+   docker compose up --build
+   ```
+
+3. Open `http://localhost:8080`.
+4. Create an administrator from another terminal:
+
+   ```sh
+   docker compose exec api npm run create-admin -- "Organization Admin" admin@example.com "a-long-unique-password"
+   ```
+
+   The password must be at least 12 characters. Register normal accounts through the app; an administrator can promote accounts to manager and assign direct reports.
+
+MySQL initializes the schema on the first start. To apply a changed schema to an existing local database, recreate the local database volume after backing up any data you need.
+
+## Run locally
+
+Start a MySQL 8 instance and apply `backend/sql/schema.sql`, then create `backend/.env` (or use the root `.env`) with:
+
+```env
+PORT=4000
+JWT_SECRET=replace-with-a-long-random-secret
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=organization_goals
+DB_USER=goals_app
+DB_PASSWORD=change-me
 ```
 
-Open `http://localhost:8000`. SQLite data is persisted under `./data/goaltrack.db`.
+In separate terminals:
 
-## API
+```sh
+cd backend
+npm ci
+npm run create-admin -- "Organization Admin" admin@example.com "a-long-unique-password"
+npm run dev
+```
 
-The REST API is rooted at `/api`. Goal and progress endpoints include:
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-| Method | Endpoint | Purpose |
+Vite proxies `/api` requests to `http://localhost:4000`. The API health check is `GET /api/health`.
+
+## REST API
+
+All endpoints are under `/api`. Authenticated requests use `Authorization: Bearer <token>`.
+
+| Method | Endpoint | Access |
 |---|---|---|
-| GET | `/api/goals?employee_id={id}` | List goals, optionally filtered by employee |
-| POST | `/api/goals?employee_id={id}` | Create a draft goal |
-| PUT | `/api/goals/{id}` | Update an unlocked goal or manager-editable fields |
-| DELETE | `/api/goals/{id}` | Delete an unlocked goal |
-| POST | `/api/goals/submit?employee_id={id}` | Submit drafts after validating total weightage |
-| POST | `/api/goals/{id}/achievement` | Record quarterly achievement |
-| POST | `/api/goals/{id}/checkin` | Add manager check-in feedback |
-| POST | `/api/goals/{id}/approve` | Approve and lock a goal |
-| POST | `/api/goals/{id}/reject` | Return a goal for rework |
-| GET | `/api/health` | Check API and database connectivity |
+| POST | `/auth/register` | Public; creates an employee |
+| POST | `/auth/login` | Public |
+| GET | `/auth/me` | Authenticated |
+| GET, POST | `/goals` | Authenticated; list permitted goals or create a goal |
+| GET, PATCH, DELETE | `/goals/:id` | Owner, manager of owner, or admin according to operation |
+| POST | `/goals/:id/submit` | Goal owner |
+| POST | `/goals/:id/review` | Assigned manager or admin |
+| GET | `/users` | Manager (direct reports) or admin (all users) |
+| PATCH | `/users/:id` | Admin; assign employee/manager role and reporting manager |
+| GET | `/health` | Public |
 
-Other routes support demo sign-in, user/team lookup, dashboard statistics, shared goals, audit events, and escalations. Swagger-style API documentation is not enabled; use the route table and examples below.
+Goal status moves from `draft` to `pending` on submission, then to `approved` or `rejected` on review. Rejected goals can be edited and resubmitted. Every submission and decision is stored in `approval_records`.
 
-### Example: create a goal
+## Tests and build
 
-```powershell
-$goal = @{
-  thrustArea = "Innovation"
-  title = "Automate monthly reporting"
-  description = "Reduce manual reporting effort"
-  uom = "Numeric (Higher is Better)"
-  target = 12
-  weightage = 10
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:5000/api/goals?employee_id=1" `
-  -ContentType "application/json" -Body $goal
+```sh
+cd backend
+npm ci
+npm test
 ```
 
-Valid `uom` values are `Numeric (Higher is Better)`, `Numeric (Lower is Better)`, `Timeline`, and `Zero-based`. Timeline targets and achievements use `YYYY-MM-DD`; numeric targets must be positive, except zero-based goals whose target must be `0`.
-
-### Example: log progress
-
-```powershell
-$progress = @{
-  quarter = "Q1 (July)"
-  actual = 8
-  status = "On Track"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:5000/api/goals/1/achievement" `
-  -ContentType "application/json" -Body $progress
-```
-
-Invalid requests return HTTP 400 with a Problem Details payload (including field-specific validation errors); missing records return HTTP 404.
-
-## Verify
-
-Run the frontend checks:
-
-```powershell
-npm run lint
+```sh
+cd frontend
+npm ci
 npm run build
-```
-
-Build the API:
-
-```powershell
-dotnet build backend/GoalTracker.Api/GoalTracker.Api.csproj
-```
-
-With the API running, exercise health, sign-in, goal CRUD, progress, manager approval/check-in, admin unlock, and invalid-input validation:
-
-```powershell
-.\backend\smoke-test.ps1
 ```
